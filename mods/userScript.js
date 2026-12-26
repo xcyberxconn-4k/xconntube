@@ -1,3 +1,5 @@
+// Device gate MUST run before userAgentSpoofing replaces the real UA.
+import "./features/deviceGate.js";
 import initPatches from "./features/standaloneUserscript.js";
 if (window.location.hostname === 'localhost') {
     initPatches();
