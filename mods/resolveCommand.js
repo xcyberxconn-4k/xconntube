@@ -222,7 +222,14 @@ function customAction(action, parameters) {
             configWrite('dontCheckUpdateUntil', parameters);
             break;
         case 'UPDATE_DOWNLOAD':
-            // XconnTube fork: updater disabled; never install official updates.
+            // XconnTube fork: only ever install from Hassan's own GitHub
+            // releases (xcyberxconn-4k/xconntube), never upstream builds.
+            if (typeof parameters === 'string' && parameters.startsWith('https://github.com/xcyberxconn-4k/xconntube/releases/download/')) {
+                window.h5vcc.tizentube.InstallAppFromURL(parameters);
+                showToast(t('settings.options.updater.downloading.title'), t('settings.options.updater.downloading.subtitle'));
+            } else {
+                console.error('XconnTube: refusing update download from unexpected URL:', parameters);
+            }
             break;
         case 'SET_PLAYER_SPEED':
             const speed = Number(parameters);
