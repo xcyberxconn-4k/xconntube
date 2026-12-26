@@ -61,6 +61,7 @@ const defaultConfig = {
   disableChannelsOnSidebar: false,
   enableUpdater: true,
   autoFrameRate: false,
+  forceHDR: true,
   autoFrameRatePauseVideoFor: 0,
   enableSigninReminder: false,
   sortSubscriptionsByAlphabet: false,

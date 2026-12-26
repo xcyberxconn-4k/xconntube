@@ -1,5 +1,7 @@
 // Device gate MUST run before userAgentSpoofing replaces the real UA.
 import "./features/deviceGate.js";
+// HDR unlock must patch codec capability checks before the player loads.
+import "./features/forceHDR.js";
 import initPatches from "./features/standaloneUserscript.js";
 if (window.location.hostname === 'localhost') {
     initPatches();

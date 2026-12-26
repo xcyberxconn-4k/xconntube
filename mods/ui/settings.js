@@ -356,6 +356,11 @@ export default function modernUI(update, parameters) {
                         }
                     })
                 },
+                {
+                    name: 'Force HDR (2160p HDR, restart app after changing)',
+                    icon: 'VIDEO_QUALITY',
+                    value: 'forceHDR'
+                },
                 window.h5vcc && window.h5vcc.tizentube && window.h5vcc.tizentube.SetFrameRate ? {
                     name: t('settings.options.videoPlayer.options.afr'),
                     icon: 'SLOW_MOTION_VIDEO',
