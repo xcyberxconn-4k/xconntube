@@ -1,4 +1,4 @@
-// XconnTube device gate: this build is for XCONN / SCONN devices only.
+// XconnTube device gate: this build is for Xconn / Aceconn devices only.
 //
 // How it works:
 // - On a fresh install the original Cobalt user agent still contains the
@@ -18,8 +18,9 @@
 // alphanumerics only) to ALLOWED_MARKERS below.
 
 export const ALLOWED_MARKERS = [
-    'xconn',   // XCONN production line
-    'sconn',   // SCONN production line
+    'xconn',   // Xconn production line
+    'aceconn', // Aceconn production line
+    'acecon',  // Acecon (single-n spelling variant)
     'xcyber',  // Forever X-CYBER / XCyber Plus (device string lacks brand)
     'acemax',  // XCON AceMax
     'xray'     // XCON X-Ray
@@ -56,7 +57,7 @@ export function decideDevice(stored, ua) {
 
     const normalized = normalizeUA(ua);
 
-    // Real XCONN/SCONN device (brand or known model in original UA).
+    // Real Xconn/Aceconn device (brand or known model in original UA).
     if (containsAny(normalized, ALLOWED_MARKERS)) {
         return { allowed: true, persist: '1' };
     }
@@ -97,10 +98,10 @@ function showBlockedOverlay() {
         title.textContent = 'XconnTube';
         const ar = document.createElement('div');
         ar.setAttribute('style', 'font-size:32px;margin-bottom:14px;direction:rtl;');
-        ar.textContent = 'هذا التطبيق خاص بأجهزة XCONN و SCONN';
+        ar.textContent = 'هذا التطبيق خاص بأجهزة Xconn و Aceconn';
         const en = document.createElement('div');
         en.setAttribute('style', 'font-size:26px;color:#ccc;');
-        en.textContent = 'This app is for XCONN and SCONN devices only';
+        en.textContent = 'This app is for Xconn and Aceconn devices only';
         overlay.appendChild(badge);
         overlay.appendChild(title);
         overlay.appendChild(ar);
