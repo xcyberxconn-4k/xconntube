@@ -12,22 +12,25 @@
 // base). Comparison is numeric on the base segments first, then on the
 // xconn revision (a missing revision counts as 0). An update is offered
 // only when the latest release is strictly newer than the installed build.
+//
+// FORCED UPDATE (Hassan, 2026-12-27): when a newer release exists the
+// update is mandatory. There is no "Update later" / remind-later / close
+// option, Back/Escape does not dismiss it, and a previously stored
+// dontCheckUpdateUntil or a disabled startup-check setting no longer
+// skips the check. The only way forward is the Update button.
 
-import { buttonItem, showModal, showToast, overlayPanelItemListRenderer, overlayMessageRenderer } from '../ui/ytUI.js';
-import { configRead } from '../config.js';
+import { showToast } from '../ui/ytUI.js';
 import { t } from 'i18next';
 
 const RELEASES_API_URL = 'https://api.github.com/repos/xcyberxconn-4k/xconntube/releases/latest';
 const UPDATE_ASSET_NAME = 'XconnTube-arm.apk';
+const UPDATE_DOWNLOAD_PREFIX = 'https://github.com/xcyberxconn-4k/xconntube/releases/download/';
 
 // If XconnTube is not running on Cobalt, do nothing.
 // Add a timeout since reloading the home page while the updater pop up is shown causes the pop up to instantly disappear.
 setTimeout(() => {
-    if (window.h5vcc && window.h5vcc.tizentube && configRead('enableUpdater')) {
-        const currentEpoch = Math.floor(Date.now() / 1000);
-        if (configRead('dontCheckUpdateUntil') > currentEpoch) {
-            console.info('Skipping update check until', new Date(configRead('dontCheckUpdateUntil') * 1000).toLocaleString());
-        } else checkForUpdates();
+    if (window.h5vcc && window.h5vcc.tizentube) {
+        checkForUpdates();
     }
 }, 2500);
 
@@ -72,10 +75,136 @@ function getLatestRelease() {
         });
 }
 
+// Non-dismissible forced-update overlay: a single Update button.
+// Back / Escape / every other key is swallowed in the capture phase
+// before the app sees it; only OK/Enter (or a click) on the Update
+// button does anything. The overlay re-appends itself if removed.
+function showForcedUpdateOverlay(latestVersion, currentAppVersion, msg, downloadUrl) {
+    const OVERLAY_ID = 'xconn-forced-update-overlay';
+    if (document.getElementById(OVERLAY_ID)) return;
+
+    function startUpdate() {
+        // Only ever install from Hassan's own GitHub releases.
+        if (typeof downloadUrl === 'string' && downloadUrl.startsWith(UPDATE_DOWNLOAD_PREFIX)) {
+            window.h5vcc.tizentube.InstallAppFromURL(downloadUrl);
+            showToast(t('settings.options.updater.downloading.title'), t('settings.options.updater.downloading.subtitle'));
+        } else {
+            console.error('XconnTube: refusing update download from unexpected URL:', downloadUrl);
+        }
+    }
+
+    function buildOverlay() {
+        const overlay = document.createElement('div');
+        overlay.id = OVERLAY_ID;
+        overlay.setAttribute('style',
+            'position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;' +
+            'background:#000;color:#fff;z-index:2147483647;display:flex;' +
+            'flex-direction:column;align-items:center;justify-content:center;' +
+            'text-align:center;font-family:sans-serif;padding:5%;box-sizing:border-box;');
+        const badge = document.createElement('div');
+        badge.setAttribute('style',
+            'background:#f00;color:#fff;border-radius:18px;width:120px;height:84px;' +
+            'line-height:84px;font-size:44px;margin-bottom:36px;');
+        badge.textContent = '▶';
+        const title = document.createElement('div');
+        title.setAttribute('style', 'font-size:40px;font-weight:bold;margin-bottom:16px;');
+        title.textContent = 'XconnTube';
+        const ar = document.createElement('div');
+        ar.setAttribute('style', 'font-size:32px;margin-bottom:10px;direction:rtl;');
+        ar.textContent = 'يوجد تحديث إجباري، حدّث الآن للمتابعة';
+        const en = document.createElement('div');
+        en.setAttribute('style', 'font-size:26px;color:#ccc;margin-bottom:10px;');
+        en.textContent = t('settings.options.updater.updateAvailable.subtitle', { latestVersion, currentVersion: currentAppVersion });
+        const notes = document.createElement('div');
+        notes.setAttribute('style', 'font-size:20px;color:#999;max-width:80%;max-height:30%;overflow:hidden;margin-bottom:32px;white-space:pre-line;');
+        notes.textContent = msg;
+        const button = document.createElement('button');
+        button.id = 'xconn-forced-update-button';
+        button.setAttribute('style',
+            'background:#f00;color:#fff;border:4px solid #ff0;border-radius:12px;' +
+            'font-size:32px;font-weight:bold;padding:18px 64px;cursor:pointer;');
+        button.textContent = 'تحديث الآن / ' + t('settings.options.updater.updateNow.title');
+        button.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            startUpdate();
+        }, true);
+        overlay.appendChild(badge);
+        overlay.appendChild(title);
+        overlay.appendChild(ar);
+        overlay.appendChild(en);
+        if (msg) overlay.appendChild(notes);
+        overlay.appendChild(button);
+        return overlay;
+    }
+
+    function ensureOverlay() {
+        if (!document.body) return;
+        if (!document.getElementById(OVERLAY_ID)) {
+            document.body.appendChild(buildOverlay());
+        }
+        const button = document.getElementById('xconn-forced-update-button');
+        if (button && document.activeElement !== button) {
+            try { button.focus(); } catch (e) { /* focus is best-effort */ }
+        }
+    }
+
+    // Swallow all input before the app sees it, except OK/Enter which
+    // starts the update. Back (27/8/461/10009) therefore never dismisses.
+    const onKey = function (event) {
+        const code = event.keyCode || event.which;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        if (event.type === 'keydown' && (code === 13 || code === 32)) {
+            startUpdate();
+        }
+        return false;
+    };
+    const swallow = function (event) {
+        // Clicks on the Update button are handled by its own listener.
+        if (event.target && event.target.id === 'xconn-forced-update-button') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        return false;
+    };
+    const keyEvents = ['keydown', 'keyup', 'keypress'];
+    const otherEvents = ['click', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'wheel'];
+    for (let i = 0; i < keyEvents.length; i++) {
+        document.addEventListener(keyEvents[i], onKey, true);
+        window.addEventListener(keyEvents[i], onKey, true);
+    }
+    for (let i = 0; i < otherEvents.length; i++) {
+        document.addEventListener(otherEvents[i], swallow, true);
+        window.addEventListener(otherEvents[i], swallow, true);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureOverlay);
+    } else {
+        ensureOverlay();
+    }
+    // Re-append if the app removes it.
+    setInterval(ensureOverlay, 1000);
+    if (typeof MutationObserver !== 'undefined') {
+        const observer = new MutationObserver(ensureOverlay);
+        const start = function () {
+            if (document.body) {
+                observer.observe(document.body, { childList: true });
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', start);
+        } else {
+            start();
+        }
+    }
+}
+
 function checkForUpdates(showNoUpdateToast) {
     if (!window.h5vcc || !window.h5vcc.tizentube) return;
     const currentAppVersion = window.h5vcc.tizentube.GetVersion();
-    const currentEpoch = Math.floor(Date.now() / 1000);
 
     getLatestRelease()
         .then(release => {
@@ -83,60 +212,10 @@ function checkForUpdates(showNoUpdateToast) {
             const asset = release ? pickUpdateAsset(release.assets) : null;
 
             if (release && asset && compareVersions(latestVersion, currentAppVersion) > 0) {
-                console.info(`New XconnTube version available: ${latestVersion} (current: ${currentAppVersion})`);
+                console.info(`New XconnTube version available (forced): ${latestVersion} (current: ${currentAppVersion})`);
                 const releaseDate = new Date(release.published_at).getTime() / 1000;
                 const msg = `${t('settings.options.updater.releaseDate', { date: new Date(releaseDate * 1000).toLocaleString() })}\n${release.body || ''}`.replace(/#/g, '').replace(/\*/g, '').trim();
-
-                const buttons = [
-                    buttonItem(
-                        { title: t('settings.options.updater.updateNow.title'), subtitle: t('settings.options.updater.updateNow.subtitle') },
-                        { icon: 'DOWN_ARROW' },
-                        [
-                            {
-                                customAction: {
-                                    action: 'UPDATE_DOWNLOAD',
-                                    parameters: asset.browser_download_url
-                                }
-                            },
-                            {
-                                signalAction: {
-                                    signal: 'POPUP_BACK'
-                                }
-                            }
-                        ]
-                    ),
-                    buttonItem(
-                        { title: t('settings.options.updater.remindLater.title'), subtitle: t('settings.options.updater.remindLater.subtitle') },
-                        { icon: 'SEARCH_HISTORY' },
-                        [
-                            {
-                                customAction: {
-                                    action: 'UPDATE_REMIND_LATER',
-                                    parameters: currentEpoch + 86400
-                                }
-                            },
-                            {
-                                signalAction: {
-                                    signal: 'POPUP_BACK'
-                                }
-                            }
-                        ]
-                    )
-                ];
-
-                // Add an empty message so the CSS doesn't get screwed after user input
-                buttons.push(overlayMessageRenderer(' '));
-                buttons.push(overlayMessageRenderer(msg));
-
-                showModal(
-                    {
-                        title: t('settings.options.updater.updateAvailable.title'),
-                        subtitle: t('settings.options.updater.updateAvailable.subtitle', { latestVersion, currentVersion: currentAppVersion })
-                    },
-                    overlayPanelItemListRenderer(buttons),
-                    'tt-update-modal',
-                    false
-                )
+                showForcedUpdateOverlay(latestVersion, currentAppVersion, msg, asset.browser_download_url);
             } else {
                 console.info('You are using the latest version of XconnTube.');
                 if (showNoUpdateToast) {

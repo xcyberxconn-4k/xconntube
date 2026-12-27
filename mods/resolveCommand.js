@@ -219,7 +219,8 @@ function customAction(action, parameters) {
             speedSettings();
             break;
         case 'UPDATE_REMIND_LATER':
-            configWrite('dontCheckUpdateUntil', parameters);
+            // Forced update (Hassan 2026-12-27): deferring is no longer
+            // possible; ignore any legacy remind-later command.
             break;
         case 'UPDATE_DOWNLOAD':
             // XconnTube fork: only ever install from Hassan's own GitHub
