@@ -8,10 +8,12 @@
 // - The decision is persisted in localStorage 'xconn-device-ok'
 //   ('1' allowed / '0' blocked) so later launches (with a spoofed UA)
 //   keep the same verdict.
-// - FAIL OPEN for existing installs: if the first-seen UA is already one
-//   of our spoofed profiles (or is otherwise unrecognizable / not a
-//   Cobalt UA), the real model is unknowable, so the device is
-//   grandfathered as allowed. Never block existing customers.
+// - HARDENED 2026-12-27 (Gazal 3 bypass): fresh installs BLOCK unless
+//   the original UA contains an allowed marker. Unknown / generic /
+//   non-Cobalt UAs no longer fail open (that is how Gazal 3 passed).
+//   Existing installs are grandfathered only with evidence of prior
+//   use: persisted '1', or a spoofed UA together with prior config /
+//   stored UA. Explicit blocklist markers override grandfathering.
 // - Blocked devices get a full-screen overlay and input is swallowed.
 //
 // To allow a new brand/model, add its normalized marker (lowercase,
@@ -24,6 +26,13 @@ export const ALLOWED_MARKERS = [
     'xcyber',  // Forever X-CYBER / XCyber Plus (device string lacks brand)
     'acemax',  // XCON AceMax
     'xray'     // XCON X-Ray
+];
+
+// Explicitly blocked brands/models (normalized). Checked FIRST, even
+// over a persisted allow, so a device whose real UA reappears blocks.
+export const BLOCKED_MARKERS = [
+    'gazal', // Gazal / GAZAL HERO V3 (confirmed bypass 2026-12-27)
+    'hero'
 ];
 
 // Markers of the spoofed profiles from userAgentSpoofing.js. If the UA
@@ -50,30 +59,34 @@ function containsAny(normalized, markers) {
 // Pure decision logic (unit-tested):
 //   stored: current localStorage 'xconn-device-ok' value (null/'1'/'0')
 //   ua:     navigator.userAgent at first evaluation
+//   prior:  true if prior-use evidence exists (ytaf-configuration or
+//           stored spoofed 'userAgent' in localStorage)
 // Returns { allowed: boolean, persist: '1'|'0'|null }
-export function decideDevice(stored, ua) {
+export function decideDevice(stored, ua, prior) {
+    const normalized = normalizeUA(ua);
+
+    // Explicit blocklist overrides everything, incl. grandfathering.
+    if (containsAny(normalized, BLOCKED_MARKERS)) {
+        return { allowed: false, persist: '0' };
+    }
+
     if (stored === '1') return { allowed: true, persist: null };
     if (stored === '0') return { allowed: false, persist: null };
-
-    const normalized = normalizeUA(ua);
 
     // Real Xconn/Aceconn device (brand or known model in original UA).
     if (containsAny(normalized, ALLOWED_MARKERS)) {
         return { allowed: true, persist: '1' };
     }
 
-    // Existing install: UA already spoofed, model unknowable -> grandfather.
-    if (containsAny(normalized, SPOOFED_MARKERS)) {
+    // Existing install: UA already spoofed AND prior-use evidence ->
+    // grandfather. Spoofed-looking UA with no prior config is a fresh
+    // install on an unknown device -> block below.
+    if (prior && containsAny(normalized, SPOOFED_MARKERS)) {
         return { allowed: true, persist: '1' };
     }
 
-    // Unrecognizable UA (not a Cobalt TV UA): fail open, do not persist,
-    // so a later recognizable UA can still be evaluated.
-    if (normalized.indexOf('cobalt') === -1) {
-        return { allowed: true, persist: null };
-    }
-
-    // Fresh install on some other brand's Cobalt device -> block.
+    // Fresh install: other brand, generic, unknown or non-Cobalt UA.
+    // Block (previously fail-open; Gazal 3 bypassed through that).
     return { allowed: false, persist: '0' };
 }
 
@@ -155,7 +168,9 @@ function showBlockedOverlay() {
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try {
         const stored = window.localStorage.getItem('xconn-device-ok');
-        const decision = decideDevice(stored, window.navigator.userAgent);
+        const prior = !!(window.localStorage.getItem('ytaf-configuration') ||
+            window.localStorage.getItem('userAgent'));
+        const decision = decideDevice(stored, window.navigator.userAgent, prior);
         if (decision.persist) {
             window.localStorage.setItem('xconn-device-ok', decision.persist);
         }
